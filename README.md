@@ -53,3 +53,5 @@ GitHub Actions runs the same four checks on every pull request into `main` and e
 Changes reach `main` only through a pull request whose checks passed, on a branch that is up to date with `main`. Nobody can push to `main` directly, force push to it, or delete it, the repository owner included, and pull requests are merged by squash. No approving review is needed.
 
 See the results in the pull request's Checks tab, next to each commit on `main`, in the [Actions tab](https://github.com/Mangamicker/corporate-ai-sdk/actions/workflows/ci.yml), or in the badge at the top of this README. If the four checks pass on your machine, they pass in CI.
+
+CI check, do not merge.
