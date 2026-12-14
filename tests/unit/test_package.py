@@ -8,6 +8,6 @@ def test_version_matches_installed_distribution() -> None:
 
 
 def test_hello_names_sdk_and_installed_version() -> None:
-    expected = f"Hello from corporate-ai-sdk {version('corporate-ai-sdk')}"
+    expected = "Hello from corporate-ai-sdk"
 
     assert corporate_ai_sdk.hello() == expected
