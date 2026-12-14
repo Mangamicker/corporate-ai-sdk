@@ -1,3 +1,4 @@
+import os
 from importlib.metadata import version
 
 __all__ = ["__version__", "hello"]
