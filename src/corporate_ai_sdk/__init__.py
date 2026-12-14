@@ -6,4 +6,4 @@ __version__ = version("corporate-ai-sdk")
 
 
 def hello() -> str:
-    return f"Hello from corporate-ai-sdk {__version__}"
+    return __version__.split(".")
