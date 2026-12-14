@@ -38,7 +38,7 @@ A GitHub Actions workflow runs `uv sync --locked`, then Ruff lint, Ruff format c
 
 | Rule | Parameters |
 | --- | --- |
-| `pull_request` | `required_approving_review_count: 0`, `allowed_merge_methods: ["squash"]`, every other review option `false` |
+| `pull_request` | `required_approving_review_count: 0`, `allowed_merge_methods: ["squash"]`, every other review option `false`, including `require_extra_approval_for_unattributed_changes`, which GitHub sets to `true` when omitted |
 | `required_status_checks` | context `checks` from GitHub Actions (`integration_id: 15368`), `strict_required_status_checks_policy: true` |
 | `non_fast_forward` | none: blocks force pushes |
 | `deletion` | none: blocks deleting `main` |
@@ -93,3 +93,21 @@ Before any `gh` write, `gh api user --jq .login` must print `Mangamicker`; other
 4. Confirm `gh` is `Mangamicker`, create the ruleset with `gh api -X POST repos/Mangamicker/corporate-ai-sdk/rulesets` using that app ID, read it back, and try the direct push.
 5. Push `ci-check-00002` with commits 1 to 4 in turn and read each run. Close the pull request.
 6. Record the ruleset ID and the run links here, and merge them through a pull request.
+
+## Results
+
+Recorded on 2026-12-13.
+
+- Commit `22702b5`, the last direct push to `main`: [push run](https://github.com/Mangamicker/corporate-ai-sdk/actions/runs/49206028823) passed every step; check run `checks` from `github-actions`, app ID `15368`
+- Ruleset `main`, ID `29447880`, `enforcement: active`, `bypass_actors: []`, read back matching the Contract table
+- A direct push of an empty commit to `main` was rejected with `GH013`: "Changes must be made through a pull request" and "Required status check "checks" is expected"; `origin/main` stayed `22702b5`
+- Throwaway [pull request #1](https://github.com/Mangamicker/corporate-ai-sdk/pull/1) on `ci-check-00002`, closed without merging and its branch deleted:
+
+| Commit | Run | Result | Merge state |
+| --- | --- | --- | --- |
+| 1, README only | [49206392917](https://github.com/Mangamicker/corporate-ai-sdk/actions/runs/49206392917) | Every step passed | `CLEAN` |
+| 2, broken greeting test | [49206477166](https://github.com/Mangamicker/corporate-ai-sdk/actions/runs/49206477166) | Failed at `Test`: `test_hello_names_sdk_and_installed_version` | `BLOCKED`; merge refused |
+| 3, unused import | [49206738282](https://github.com/Mangamicker/corporate-ai-sdk/actions/runs/49206738282) | Failed at `Lint`: `F401`; later steps skipped | `BLOCKED`; merge refused |
+| 4, `hello()` returns a list | [49206829553](https://github.com/Mangamicker/corporate-ai-sdk/actions/runs/49206829553) | Failed at `Type check`: `list[str]` not assignable to `str` | `BLOCKED`; merge refused |
+
+Each refusal read "the base branch policy prohibits the merge".
