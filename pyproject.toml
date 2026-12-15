@@ -12,6 +12,7 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/corporate_ai_sdk"]
+exclude = ["src/corporate_ai_sdk/py.typed"]
 
 [tool.ruff]
 target-version = "py312"
