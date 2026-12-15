@@ -103,3 +103,24 @@ Apply from the Mac after platform spec 00022. CI only validates offline. While t
 3. Sign in, init against the store, plan, and show the summary. Apply after your OK.
 4. Run the AWS checks, the hand publish, the consumer checks, and the delete. Mask every account ID.
 5. Update the docs and leave the changes for review. After your audit, commit, open the pull request, run the throwaway format check, merge, and record the results here.
+
+## Results
+
+Recorded on 2026-12-14, from the Mac signed in as `AccountFullAccessRole`, with every account ID masked.
+
+- Offline, with no credentials: Terraform format, init, and validate passed, and so did Ruff lint, Ruff format, Pyright, and Pytest. The lock file holds AWS provider 6.75.0, the same build as the platform's
+- Plan before apply: `7 to add, 0 to change, 0 to destroy`. Apply: `7 added, 0 changed, 0 destroyed`. The next SDK plan and the platform's plan both reported `No changes`
+- `list-repositories-in-domain`: `corporate-ai-sdk-dev` and `corporate-ai-sdk-release`. `describe-repository`: `externalConnections` and `upstreams` empty for both. The domain's key: `KeyManager` `AWS`, `Enabled`
+- `get-role`: both trust conditions match the Contract table, `MaxSessionDuration` 3600, one inline policy each, `publish-dev-versions` and `publish-releases`
+- Policy simulator, for each role: `allowed` for the five actions on its domain, repository, and package, and for `sts:GetServiceBearerToken` with `codeartifact.amazonaws.com`. `implicitDeny` for `codecatalyst.amazonaws.com`, every action on the other repository and its package, the four version and origin actions, the three repository actions, the two domain actions, `GetAuthorizationToken` on another domain, and `s3:ListAllMyBuckets`
+- `terraform plan -destroy` failed with `Instance cannot be destroyed` on both repositories, and Terraform stopped before reaching the domain, which they depend on. `plan -replace=aws_codeartifact_domain.sdk` failed with the same error on the domain. Nothing changed, and the next plan reported `No changes`
+- Hand publish of the `0.1.0.dev0` wheel, 2,550 bytes, because the dev suffix makes it larger than the ADR's 2.3 KB: `list-package-versions` showed `0.1.0.dev0` `Published`, `describe-package` showed `publish` `ALLOW` and `upstream` `BLOCK`, and `git status` was clean. `uv publish` prints the registry address, so its output is masked in the documented command
+- Throwaway consumer in `mktemp -d`, with uv 0.13.1:
+  - With a token, `uv lock --no-cache` recorded `corporate-ai-sdk` `0.1.0.dev0` from the dev repository's CodeArtifact address and `six` `1.17.0` from `https://pypi.org/simple`, and `uv run` printed `Hello from corporate-ai-sdk 0.1.0.dev0`
+  - Without `UV_INDEX_CORPORATE_AI_PASSWORD`, it failed with `Missing credentials for` the dev repository's address
+  - Pinned to the release repository, it failed with `corporate-ai-sdk was not found in the package registry`. The `-v` log had no request for `corporate-ai-sdk` to `pypi.org`; its two `pypi.org` requests were for `six`
+  - The consumer folder was deleted
+- `delete-package-versions` returned `0.1.0.dev0` `Deleted`. Afterwards the dev repository listed 0 versions and the release repository 0 packages
+- [Pull request #4](https://github.com/Mangamicker/corporate-ai-sdk/pull/4): [run 49452104801](https://github.com/Mangamicker/corporate-ai-sdk/actions/runs/49452104801) passed every step, the four Terraform steps included, and its merge state was `CLEAN`
+- Throwaway [pull request #5](https://github.com/Mangamicker/corporate-ai-sdk/pull/5) on `ci-check-00004`, adding a misformatted `format_check.tf`: [run 49452154638](https://github.com/Mangamicker/corporate-ai-sdk/actions/runs/49452154638) failed at `Terraform format` with the file's diff, init and validate were skipped, and its merge state was `BLOCKED`. It was closed and its branch deleted
+- `git grep` finds the account ID in no file. The `[0-9]{12}` pattern matches only digits inside provider and package hashes and this spec's own pattern. Only `.terraform/` exists locally, and Git ignores it
