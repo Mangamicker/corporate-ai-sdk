@@ -52,7 +52,7 @@ Each command exits with code 0 when the code is clean and the tests pass. The te
 
 ## Package registry
 
-The SDK has a private AWS CodeArtifact registry: the domain `corporate-ai` with `corporate-ai-sdk-dev` for dev versions and `corporate-ai-sdk-release` for releases. Neither is connected to PyPI, so each holds only what is published to it. Two roles, one per repository, will let the CI pipeline publish from 01B.12 on: dev versions from any branch, releases only from `main`. Neither can delete a version. Nothing is published yet.
+The SDK has a private AWS CodeArtifact registry: the domain `corporate-ai` with `corporate-ai-sdk-dev` for dev versions and `corporate-ai-sdk-release` for releases. Neither is connected to PyPI, so each holds only what is published to it. Two roles, one per repository, let the CI pipeline publish: dev versions from branches today, releases only from `main` once releases exist. Neither can delete a version.
 
 `infrastructure/terraform/` defines the registry and the roles. Plan and apply run only from the Mac, signed in with `aws login --profile aws-tech-learn`:
 
@@ -66,36 +66,28 @@ The plan prints `No changes.` when AWS matches the code.
 
 Registry addresses contain the AWS account ID, and tokens are credentials: neither goes into Git, a spec, or a log. Tokens come from `aws codeartifact get-authorization-token --domain corporate-ai --duration-seconds 0 --query authorizationToken --output text`, with the username `aws`, and reach uv only through environment variables in a subshell, `UV_PUBLISH_PASSWORD` to publish and `UV_INDEX_CORPORATE_AI_PASSWORD` to install.
 
-To publish a dev version by hand:
+### Dev versions
 
-```bash
-work="$(mktemp -d)"
-uv version 0.1.0.dev0 --frozen
-uv build --wheel --out-dir "$work"
-git restore pyproject.toml
-( export UV_PUBLISH_USERNAME=aws UV_PUBLISH_PASSWORD="$(aws codeartifact get-authorization-token --domain corporate-ai --duration-seconds 0 --query authorizationToken --output text)"
-  uv publish --publish-url "$(aws codeartifact get-repository-endpoint --domain corporate-ai --repository corporate-ai-sdk-dev --format pypi --query repositoryEndpoint --output text)" "$work"/*.whl 2>&1 | sed -E 's/[0-9]{12}/<account-id>/g' )
-rm -rf "$work"
-```
+Every push to a branch other than `main` publishes a dev version of the SDK once its checks pass. The version is the one in `pyproject.toml` plus `.dev` and the pipeline's run number, such as `0.1.0.dev14`, so each push gets its own version and a later push sorts higher. Only the wheel is published. Pull requests and pushes to `main` publish nothing. The run's summary, on its page in the Actions tab, shows the version and the commit it was built from.
 
-To install it, create a throwaway project with `mktemp -d`, outside this repository, whose `pyproject.toml` depends on `corporate-ai-sdk==0.1.0.dev0` and pins it to the index `corporate-ai`, the dev repository's address plus `simple/`, with `explicit = true` and `authenticate = "always"`. `AGENTS.md` has the full file. Then:
+To try a dev version, create a throwaway project with `mktemp -d`, outside this repository, whose `pyproject.toml` depends on `corporate-ai-sdk==<dev version>` and pins it to the index `corporate-ai`, the dev repository's address plus `simple/`, with `explicit = true` and `authenticate = "always"`. `AGENTS.md` has the full file. Then, signed in:
 
 ```bash
 ( export UV_INDEX_CORPORATE_AI_USERNAME=aws UV_INDEX_CORPORATE_AI_PASSWORD="$(aws codeartifact get-authorization-token --domain corporate-ai --duration-seconds 0 --query authorizationToken --output text)"
   uv lock --no-cache && uv run python -c "import corporate_ai_sdk; print(corporate_ai_sdk.hello())" )
 ```
 
-It prints `Hello from corporate-ai-sdk 0.1.0.dev0`. Only the SDK comes from the registry; every other package comes from PyPI. Without a token, or when the version is not in the registry, uv fails and never looks for the SDK on PyPI.
+It prints `Hello from corporate-ai-sdk <dev version>`. Only the SDK comes from the registry; every other package comes from PyPI. Without a token, or when the version is not in the registry, uv fails and never looks for the SDK on PyPI. Delete the throwaway project afterwards.
 
-Afterwards, delete the throwaway project and the dev version:
+Dev versions are not cleaned up automatically. To delete an old one:
 
 ```bash
-aws codeartifact delete-package-versions --domain corporate-ai --repository corporate-ai-sdk-dev --format pypi --package corporate-ai-sdk --versions 0.1.0.dev0
+aws codeartifact delete-package-versions --domain corporate-ai --repository corporate-ai-sdk-dev --format pypi --package corporate-ai-sdk --versions <dev version>
 ```
 
 ## Continuous integration
 
-GitHub Actions runs the same checks on every pull request into `main` and every push to `main`: the four Python checks, then the three Terraform checks, without signing in to AWS. A failing check fails the run and names the step, and for tests the failing test.
+GitHub Actions runs the checks on every pull request into `main` and every push to any branch: the four Python checks, then it builds the wheel, checks that it holds only the package, and runs the tests against the installed wheel, then the three Terraform checks. A failing check fails the run and names the step, and for tests the failing test. On pushes to branches other than `main`, a second job signs in to AWS without stored keys and publishes the tested wheel as a dev version.
 
 Changes reach `main` only through a pull request whose checks passed, on a branch that is up to date with `main`. Nobody can push to `main` directly, force push to it, or delete it, the repository owner included, and pull requests are merged by squash. No approving review is needed.
 
@@ -103,5 +95,5 @@ See the results in the pull request's Checks tab, next to each commit on `main`,
 
 ## Architecture decisions
 
-- [0001. SDK package registry and access model](docs/adr/0001-sdk-package-registry.md): the SDK is published to a private AWS CodeArtifact registry, with dev versions and releases in separate repositories. Consumers install only the SDK from it and everything else from PyPI. The registry exists; nothing is published yet.
+- [0001. SDK package registry and access model](docs/adr/0001-sdk-package-registry.md): the SDK is published to a private AWS CodeArtifact registry, with dev versions and releases in separate repositories. Consumers install only the SDK from it and everything else from PyPI. Branch pushes publish dev versions; releases come next.
 - [Options compared](docs/adr/comparison.md): CodeArtifact, Azure Artifacts, a local wheel, a Git tag, public PyPI, and GitHub Packages, with costs and sources.
