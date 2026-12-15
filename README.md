@@ -53,3 +53,8 @@ GitHub Actions runs the same four checks on every pull request into `main` and e
 Changes reach `main` only through a pull request whose checks passed, on a branch that is up to date with `main`. Nobody can push to `main` directly, force push to it, or delete it, the repository owner included, and pull requests are merged by squash. No approving review is needed.
 
 See the results in the pull request's Checks tab, next to each commit on `main`, in the [Actions tab](https://github.com/Mangamicker/corporate-ai-sdk/actions/workflows/ci.yml), or in the badge at the top of this README. If the four checks pass on your machine, they pass in CI.
+
+## Architecture decisions
+
+- [0001. SDK package registry and access model](docs/adr/0001-sdk-package-registry.md): the SDK will be published to a private AWS CodeArtifact registry, with dev versions and releases in separate repositories. Consumers install only the SDK from it and everything else from PyPI. Nothing is published yet.
+- [Options compared](docs/adr/comparison.md): CodeArtifact, Azure Artifacts, a local wheel, a Git tag, public PyPI, and GitHub Packages, with costs and sources.

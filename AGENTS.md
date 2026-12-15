@@ -14,6 +14,9 @@ Owned artifacts: the `corporate-ai-sdk` Python package and its public API. It is
 corporate-ai-sdk/
   .cursor/specs/      Specs for this repository
   .github/workflows/ci.yml   CI workflow: lint, format, type check, and tests on pull requests and pushes to `main`
+  docs/adr/           Architecture decision records
+    0001-sdk-package-registry.md   Accepted: CodeArtifact, dev and release repositories, access model, $1.00 ceiling
+    comparison.md     The registry options compared, account check, and sources
   src/corporate_ai_sdk/   The package, imported as `corporate_ai_sdk`
     __init__.py       Public API: `__version__` and `hello()`
     py.typed          Marks the package as typed (PEP 561) for consumers' type checkers
@@ -75,6 +78,7 @@ A pull request that falls behind `main` must be updated (`gh pr update-branch`) 
   - `hello() -> str`: returns `Hello from corporate-ai-sdk <version>`. Later increments call it to prove that a published version installs and works, so keep it.
 - Change the public API only in a backward-compatible way or under a new major version.
 - Will consume the platform OpenAPI, owned by `corporate-ai-platform`, from roadmap 01B.02.
+- Will publish to the private registry decided in [ADR 0001](docs/adr/0001-sdk-package-registry.md): AWS CodeArtifact in `us-east-2`, dev versions in one repository and releases in another. Nothing is created or published yet; 01B.11 creates the registry, 01B.12 publishes dev versions, and 01B.13 publishes releases.
 
 ## Repository rules
 
@@ -91,6 +95,8 @@ A pull request that falls behind `main` must be updated (`gh pr update-branch`) 
 - `ci.yml` keeps `permissions: contents: read`, uses no secrets, triggers on `pull_request` (never `pull_request_target`), and pins every third-party action to a full commit SHA with the version as a comment.
 - Never add path filters to `ci.yml` or rename the `checks` job: the ruleset requires a check named `checks`, and a pull request where it does not run can never merge.
 - No secrets, tokens, or real data in Git.
+- Registry rules from ADR 0001: only a push to `main` publishes a release, and a push to any branch publishes only a dev version. No pipeline role may delete a version or change origin controls. The repositories get no external connection to PyPI. Registry tokens reach uv only through environment variables. Any other paid resource, or a registry cost above $1.00 a month, needs a new approval.
+- No account ID, ARN, or token in records, specs, or logs. The account ID is allowed only in consumers' registry configuration, their `pyproject.toml` and `uv.lock`.
 
 ## Specs
 
@@ -98,4 +104,5 @@ A pull request that falls behind `main` must be updated (`gh pr update-branch`) 
 .cursor/specs/
   00001-sdk-bootstrap/spec.md   AI-00022, roadmap 01B.01
   00002-ci-checks/spec.md       AI-00023, roadmap 01B.09
+  00003-package-registry-cost-comparison/spec.md   AI-00024, roadmap 01B.10
 ```
