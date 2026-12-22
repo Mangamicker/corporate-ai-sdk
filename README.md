@@ -4,7 +4,7 @@
 
 Thin Python client for the corporate AI platform behind the Banking Contract Explainer and Process Navigator. Consumers such as the banking API will use it to call the platform.
 
-Today it is an empty package with a version and a `hello()` function that proves it is installed and working.
+Today it can check the platform's health, and it has a `hello()` function that proves it is installed and working.
 
 ## Prerequisites
 
@@ -33,8 +33,36 @@ uv run python -c "import corporate_ai_sdk; print(corporate_ai_sdk.hello())"
 It prints:
 
 ```text
-Hello from corporate-ai-sdk 0.1.1
+Hello from corporate-ai-sdk 0.2.0
 ```
+
+## Check the platform
+
+Start the platform on your machine, from `../corporate-ai-platform`, as its README describes:
+
+```bash
+uv run uvicorn api.main:app --port 8001
+```
+
+Then, from this repository:
+
+```python
+from corporate_ai_sdk import PlatformClient, PlatformError
+
+client = PlatformClient("http://127.0.0.1:8001")
+try:
+    print(client.health())
+except PlatformError as error:
+    print(f"The platform is not healthy: {error}")
+```
+
+It prints `HealthStatus(status='ok')`. Every failure raises a `PlatformError`:
+
+- `PlatformConnectionError`: nothing answers at the address, for example because the platform is not running.
+- `PlatformTimeoutError`: no answer within the timeout, 5 seconds unless you pass `timeout=`.
+- `PlatformResponseError`: the platform answered with another status or an unexpected body. Its `status_code` holds the status.
+
+An address that is not `http` or `https` raises `ValueError` when the client is created. Calls to the platform in AWS need signed requests and are not supported yet.
 
 ## Checks
 
