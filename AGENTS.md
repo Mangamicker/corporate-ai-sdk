@@ -13,13 +13,14 @@ Owned artifacts: the `corporate-ai-sdk` Python package and its public API. It is
 ```text
 corporate-ai-sdk/
   .cursor/specs/      Specs for this repository
-  .github/workflows/ci.yml   CI workflow: lint, format, type check, tests, and offline Terraform checks on pull requests and pushes to `main`
+  .github/workflows/ci.yml   CI workflow: lint, format, type check, tests, wheel build and test, and offline Terraform checks on pull requests and pushes to any branch; dev version publishing on pushes to branches other than `main`
   infrastructure/terraform/   Root module for the package registry, applied only from the Mac
     codeartifact.tf   Domain `corporate-ai` (AWS-managed key) with repositories `corporate-ai-sdk-dev` and `corporate-ai-sdk-release`: no external connection, no upstream, all three `prevent_destroy`
     github_oidc.tf    Reads the platform's GitHub OIDC provider. Roles `corporate-ai-sdk-dev-publisher` and `corporate-ai-sdk-release-publisher`, with inline policies `publish-dev-versions` and `publish-releases`
     versions.tf       Terraform `~> 1.17` and AWS provider `~> 6.75`, the platform's pins
     providers.tf      `aws` provider, region from `var.aws_region`
     variables.tf      `aws_region` input, default `us-east-2`
+    outputs.tf        `dev_publisher_role_arn`, sensitive, copied into the `AWS_DEV_PUBLISHER_ROLE_ARN` repository secret
     backend.tf        S3 backend in the platform's state bucket, key `sdk/terraform.tfstate`, native lock; bucket given at init
     .terraform.lock.hcl   Exact AWS provider build and hashes (`darwin_arm64`, `linux_amd64`), committed
   docs/adr/           Architecture decision records
@@ -88,7 +89,7 @@ The two publisher roles trust GitHub OIDC tokens whose `aud` is `sts.amazonaws.c
 | `corporate-ai-sdk-dev-publisher` | `StringLike` `repo:Mangamicker@102830288/corporate-ai-sdk@1495692975:ref:refs/heads/*` | `publish-dev-versions`, on `corporate-ai-sdk-dev` |
 | `corporate-ai-sdk-release-publisher` | `StringEquals` `repo:Mangamicker@102830288/corporate-ai-sdk@1495692975:ref:refs/heads/main` | `publish-releases`, on `corporate-ai-sdk-release` |
 
-Each policy allows only `codeartifact:GetAuthorizationToken` on the domain, `sts:GetServiceBearerToken` for `codeartifact.amazonaws.com`, `GetRepositoryEndpoint` and `ReadFromRepository` on its own repository, and `PublishPackageVersion` and `ListPackageVersions` on `corporate-ai-sdk` in its own repository. No pipeline assumes them yet: `ci.yml` has no `id-token: write` until 01B.12. Pull requests, tags, and environments get a different `sub`, and forks get no token. Neither role can delete, dispose, or unlist a version, change origin controls or policies, or delete a repository or the domain; only the engineer's `aws login` session can.
+Each policy allows only `codeartifact:GetAuthorizationToken` on the domain, `sts:GetServiceBearerToken` for `codeartifact.amazonaws.com`, `GetRepositoryEndpoint` and `ReadFromRepository` on its own repository, and `PublishPackageVersion` and `ListPackageVersions` on `corporate-ai-sdk` in its own repository. CI's `publish-dev` job assumes the dev publisher role; no pipeline assumes the release publisher role until 01B.13. Pull requests, tags, and environments get a different `sub`, and forks get no token. Neither role can delete, dispose, or unlist a version, change origin controls or policies, or delete a repository or the domain; only the engineer's `aws login` session can.
 
 The steps below run from the repository root, signed in. The token is valid for the session's remaining time and lives only in the subshell's environment. Every address holds the account ID: never print it, except into a throwaway consumer's `pyproject.toml`.
 
@@ -100,8 +101,17 @@ The steps below run from the repository root, signed in. The token is valid for 
 | Origin controls | `aws codeartifact describe-package --domain corporate-ai --repository corporate-ai-sdk-dev --format pypi --package corporate-ai-sdk --query package.originConfiguration.restrictions` |
 | Delete a dev version | `aws codeartifact delete-package-versions --domain corporate-ai --repository corporate-ai-sdk-dev --format pypi --package corporate-ai-sdk --versions <version>` |
 | Inspect a role | `aws iam get-role --role-name corporate-ai-sdk-dev-publisher --query Role.AssumeRolePolicyDocument.Statement[0].Condition`, `aws iam get-role-policy --role-name corporate-ai-sdk-dev-publisher --policy-name publish-dev-versions --query PolicyDocument` |
+| Store the role's ARN after an apply | `terraform -chdir=infrastructure/terraform output -raw dev_publisher_role_arn \| gh secret set AWS_DEV_PUBLISHER_ROLE_ARN` |
 
-Publish a dev version by hand. The version is set only for the build, and `pyproject.toml` is restored right after, so no committed file changes. `uv publish` prints the address, so its output goes through the mask:
+`AWS_DEV_PUBLISHER_ROLE_ARN` is a repository secret only so that GitHub masks the account ID in public logs; it is not a credential. Pipe it as above so the ARN is never printed.
+
+### Dev versions from the pipeline
+
+Every push to a branch other than `main` publishes a dev version once `checks` passes (see "Continuous integration"). Its version is `<version in pyproject.toml>.dev<run number>`, such as `0.1.0.dev14`: the run number is the workflow's, shared by push and pull request runs, so numbers have gaps, a later push always sorts higher, and a re-run keeps its number. A dev version sorts below the release of the same base version, so raise the version on the branch before its dev versions should sort above the last release. Only the wheel is published, never a source package: it is `py3-none-any` with no dependencies, and Hatchling's source package would carry every tracked file, including `AGENTS.md`, `.cursor/specs/`, and `.github/`.
+
+The run's summary shows the version, commit, branch, file, SHA-256, and either `Published by this run` or `Already published, left unchanged`. From the terminal, the run number of a branch's latest push run is `gh run list --workflow ci.yml --event push --branch <branch> --limit 1 --json number,conclusion`, and List versions above shows what the registry holds. Install a dev version as below, with its version in place of `<dev version>`.
+
+Publish a dev version by hand only to test the registry itself, as `0.1.0.dev0`, which no run uses. The version is set only for the build, and `pyproject.toml` is restored right after, so no committed file changes. `uv publish` prints the address, so its output goes through the mask:
 
 ```bash
 work="$(mktemp -d)"
@@ -120,7 +130,7 @@ A version cannot be republished with different content (HTTP 409): delete it fir
 name = "registry-consumer"
 version = "0.0.0"
 requires-python = ">=3.12"
-dependencies = ["corporate-ai-sdk==0.1.0.dev0"]
+dependencies = ["corporate-ai-sdk==<dev version>"]
 
 [tool.uv.sources]
 corporate-ai-sdk = { index = "corporate-ai" }
@@ -137,11 +147,21 @@ authenticate = "always"
   uv lock --no-cache && uv run python -c "import corporate_ai_sdk; print(corporate_ai_sdk.hello())" )
 ```
 
-It prints `Hello from corporate-ai-sdk 0.1.0.dev0`, and `uv.lock` records the SDK from the CodeArtifact address and every other package from `https://pypi.org/simple`. uv picks a dev version only because the requirement names it exactly. Without the password, uv fails with `Missing credentials for` the address. A version missing from the pinned repository fails with `corporate-ai-sdk was not found in the package registry`; uv never looks for the SDK on PyPI. Delete the consumer folder and the dev version afterwards.
+It prints `Hello from corporate-ai-sdk <dev version>`, and `uv.lock` records the SDK from the CodeArtifact address and every other package from `https://pypi.org/simple`. uv picks a dev version only because the requirement names it exactly. Without the password, uv fails with `Missing credentials for` the address. A version missing from the pinned repository fails with `corporate-ai-sdk was not found in the package registry`; uv never looks for the SDK on PyPI. Delete the consumer folder afterwards, and the dev version if it was published by hand.
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` (workflow `CI`) runs on every pull request into `main` and every push to `main`, with no path filters, on `ubuntu-24.04`. Its one job, `checks`, installs with `uv sync --locked`, runs Lint, Format, Type check, and Test, then Set up Terraform (`1.17.3`, wrapper off), Terraform format, Terraform init, and Terraform validate, as separate steps with the commands in the Commands and Terraform tables. It never signs in to AWS. The first failing step fails the job and later steps show as skipped. `--locked` fails the run when `uv.lock` does not match `pyproject.toml`.
+`.github/workflows/ci.yml` (workflow `CI`) runs on every pull request into `main` and every push to any branch, with no path filters, on `ubuntu-24.04`. Tag pushes run nothing. A push to a branch with an open pull request starts two runs, one per event. Two jobs:
+
+- `checks`, the job the ruleset requires: installs with `uv sync --locked`, runs Lint, Format, Type check, and Test with the commands in the Commands table, then:
+  - Build wheel: fails unless `uv version --short` is a plain release such as `0.1.0`, sets the dev version with `uv version --frozen`, runs `uv build --wheel`, and writes the version, file, and SHA-256 to the summary and to the job outputs `dev-version` and `wheel-sha256`.
+  - Check wheel contents: fails if the wheel holds anything outside `corporate_ai_sdk/` and its `dist-info`.
+  - Test wheel: installs the wheel and the locked pytest into a clean environment in the runner's temporary folder, fails unless `python -P` imports `corporate_ai_sdk` from there with the dev version, and runs the tests against it. The Test step uses the editable install, so a file left out of the wheel fails only here.
+  - Upload wheel: only on pushes to branches other than `main`, artifact `sdk-wheel`, kept 1 day.
+  - Set up Terraform (`1.17.3`, wrapper off), Terraform format, Terraform init, and Terraform validate, with the commands in the Terraform table.
+- `publish-dev`: only on pushes to branches other than `main`, after `checks` passes; skipped on pull requests and on `main`. No checkout, so it runs no repository code. Download wheel, Check wheel (exactly one file, named for the dev version, with the tested SHA-256), Set up uv, Sign in to AWS (`aws-actions/configure-aws-credentials`, role from the `AWS_DEV_PUBLISHER_ROLE_ARN` secret, `us-east-2`, 15-minute session, account ID masked), Check published (`list-package-versions`), Publish (only when the version is not there: token and address masked, `uv publish --trusted-publishing never`), and Record dev version (fails unless the version is `Published`, then writes the summary table).
+
+The first failing step fails its job and later steps show as skipped. `--locked` fails the run when `uv.lock` does not match `pyproject.toml`. A failing `publish-dev` does not block merging, because the ruleset requires only `checks`. Re-running a run rebuilds the wheel, finds its version already published, and leaves the registry unchanged.
 
 Results show in the pull request's Checks tab and merge box, as the commit status on `main`, in the repository's Actions tab, and in the README badge. From the terminal: `gh run list --workflow ci.yml` and `gh run view <run-id> --log-failed`. Opening a pull request that changes `.github/workflows/` with `gh` needs the `workflow` token scope (`gh auth refresh -h github.com -s workflow`).
 
@@ -174,7 +194,7 @@ A pull request that falls behind `main` must be updated (`gh pr update-branch`) 
   - `hello() -> str`: returns `Hello from corporate-ai-sdk <version>`. Later increments call it to prove that a published version installs and works, so keep it.
 - Change the public API only in a backward-compatible way or under a new major version.
 - Will consume the platform OpenAPI, owned by `corporate-ai-platform`, from roadmap 01B.02.
-- Owns the private registry decided in [ADR 0001](docs/adr/0001-sdk-package-registry.md): AWS CodeArtifact domain `corporate-ai` in `us-east-2`, dev versions in `corporate-ai-sdk-dev` and releases in `corporate-ai-sdk-release`, with consumers using the uv index name `corporate-ai`. Nothing is published yet; 01B.12 publishes dev versions, and 01B.13 publishes releases.
+- Owns the private registry decided in [ADR 0001](docs/adr/0001-sdk-package-registry.md): AWS CodeArtifact domain `corporate-ai` in `us-east-2`, dev versions in `corporate-ai-sdk-dev` and releases in `corporate-ai-sdk-release`, with consumers using the uv index name `corporate-ai`. Branch pushes publish dev versions as wheels; 01B.13 publishes releases.
 - Consumes the platform's GitHub OIDC provider and Terraform state bucket, both owned by `corporate-ai-platform`.
 
 ## Repository rules
@@ -189,12 +209,16 @@ A pull request that falls behind `main` must be updated (`gh pr update-branch`) 
 - Pyright is installed as `pyright[nodejs]`, which bundles Node, so type checking works offline.
 - CI steps run exactly the commands in the Commands and Terraform tables. When a command changes there, change `ci.yml` in the same commit.
 - The `uv` version is the same locally and in `version` in `ci.yml`'s Set up uv step, `0.13.1` today. Update both together.
-- `ci.yml` keeps `permissions: contents: read`, uses no secrets, triggers on `pull_request` (never `pull_request_target`), and pins every third-party action to a full commit SHA with the version as a comment.
+- `ci.yml` keeps `permissions: contents: read`, checkout with `persist-credentials: false`, triggers on `pull_request` (never `pull_request_target`), and pins every third-party action to a full commit SHA with the version as a comment. Only `publish-dev` gets `id-token: write` and reads a secret, `AWS_DEV_PUBLISHER_ROLE_ARN`, and it runs only on pushes to branches other than `main`, after `checks` passes, with no checkout. `checks` reads no secrets. No AWS access key is ever stored.
+- The dev publisher role also trusts `main`, so `publish-dev`'s `if` is what keeps `main` out. Keep it until 01B.13 publishes releases from `main`.
+- Publish only the wheel that `checks` tested, verified by its SHA-256; `publish-dev` never builds its own. Never publish a source package.
+- Never upload a version that already exists: the unpinned build backend can produce different bytes, which the registry rejects with a 409. Treat an existing version as published.
+- The version in `pyproject.toml` stays a plain release such as `0.1.0`; the pipeline adds the `.dev<run number>` suffix. The token and the registry address are masked with `::add-mask::` and never written to `$GITHUB_ENV`, an output, or a file.
 - Never add path filters to `ci.yml` or rename the `checks` job: the ruleset requires a check named `checks`, and a pull request where it does not run can never merge.
 - No secrets, tokens, or real data in Git.
 - Registry rules from ADR 0001: only a push to `main` publishes a release, and a push to any branch publishes only a dev version. No pipeline role may delete a version or change origin controls. The repositories get no external connection to PyPI. Registry tokens reach uv only through environment variables. Any other paid resource, or a registry cost above $1.00 a month, needs a new approval.
 - No account ID, ARN, or token in records, specs, or logs. The account ID is allowed only in consumers' registry configuration, their `pyproject.toml` and `uv.lock`.
-- Fixed names: domain `corporate-ai`, repositories `corporate-ai-sdk-dev` and `corporate-ai-sdk-release`, uv index `corporate-ai`, so credentials are `UV_INDEX_CORPORATE_AI_USERNAME` and `UV_INDEX_CORPORATE_AI_PASSWORD`. Commands use these names; the module has no outputs until 01B.12 needs one.
+- Fixed names: domain `corporate-ai`, repositories `corporate-ai-sdk-dev` and `corporate-ai-sdk-release`, uv index `corporate-ai`, so credentials are `UV_INDEX_CORPORATE_AI_USERNAME` and `UV_INDEX_CORPORATE_AI_PASSWORD`. Commands and `ci.yml` use these names. The module's only output is `dev_publisher_role_arn`, kept sensitive.
 - The domain and both repositories keep `prevent_destroy`, and no cleanup deletes them. Once a release is published, the release repository is never removed.
 - The platform stays the only owner of the GitHub OIDC provider and the state bucket. This module reads the provider with a data source and uses only its own state key, `sdk/terraform.tfstate`.
 - Terraform `plan` and `apply` run only from the Mac with `aws login`, never in CI and never with access keys. Never commit `.terraform/`, state, plans, or `.tfvars` files. The bucket name is passed only at init. Never set `profile` in a `provider` or `backend` block.
@@ -211,4 +235,5 @@ A pull request that falls behind `main` must be updated (`gh pr update-branch`) 
   00002-ci-checks/spec.md       AI-00023, roadmap 01B.09
   00003-package-registry-cost-comparison/spec.md   AI-00024, roadmap 01B.10
   00004-private-package-registry/spec.md   AI-00025, roadmap 01B.11
+  00005-sdk-dev-versions/spec.md   AI-00026, roadmap 01B.12
 ```
