@@ -97,3 +97,5 @@ See the results in the pull request's Checks tab, next to each commit on `main`,
 
 - [0001. SDK package registry and access model](docs/adr/0001-sdk-package-registry.md): the SDK is published to a private AWS CodeArtifact registry, with dev versions and releases in separate repositories. Consumers install only the SDK from it and everything else from PyPI. Branch pushes publish dev versions; releases come next.
 - [Options compared](docs/adr/comparison.md): CodeArtifact, Azure Artifacts, a local wheel, a Git tag, public PyPI, and GitHub Packages, with costs and sources.
+
+Throwaway line for the spec 00006 version check.
