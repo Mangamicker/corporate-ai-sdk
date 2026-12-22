@@ -104,3 +104,17 @@ The package's code and public API do not change. Dev versions follow PEP 440 and
 3. Sign in, plan, and show the summary. Apply after your OK, then set the secret.
 4. Push and open the pull request. Run the second push, the re-run, the throwaway branch, and the install from the Mac.
 5. Update the docs and leave the changes for review. After your audit, merge, check the push run on `main`, and record the results here.
+
+## Results
+
+Recorded on 2026-12-14, from the Mac signed in as `AccountFullAccessRole`, with every account ID masked.
+
+- Offline: Ruff lint, Ruff format, Pyright, and Pytest passed with 3 tests, and Terraform format, init, and validate passed. In a copy of the repository the wheel steps built `0.1.0.dev7` holding only `corporate_ai_sdk/` and its `dist-info`, imported it from the clean environment, and passed the tests. Excluding `__init__.py` also broke the editable install, so the throwaway check excludes `py.typed` instead
+- Plan: only `+ dev_publisher_role_arn = (sensitive value)`, no resource changes. After apply: plan `No changes`, `terraform output` shows `<sensitive>`, and `gh secret list` shows `AWS_DEV_PUBLISHER_ROLE_ARN`
+- [Pull request #6](https://github.com/Mangamicker/corporate-ai-sdk/pull/6): pull request runs [#15](https://github.com/Mangamicker/corporate-ai-sdk/actions/runs/49456625227) and [#17](https://github.com/Mangamicker/corporate-ai-sdk/actions/runs/49457044151) passed `checks` and skipped `publish-dev`, and the merge state is `CLEAN`
+- Push run [#14](https://github.com/Mangamicker/corporate-ai-sdk/actions/runs/49456599145) published `0.1.0.dev14`, SHA-256 `7acd9aa7b63303421587b446d86b6f7e0cde4dcd32dafcdb885120b5d6e161c2`, `Published by this run`. The second push, run [#16](https://github.com/Mangamicker/corporate-ai-sdk/actions/runs/49457037545), published `0.1.0.dev16`, SHA-256 `4042726fe6ad5ba44a2d3c7bb58b8f29c9db36c9d255e117afb226be73ce54b8`. `list-package-versions` shows both `Published`
+- Re-running every job of run #14 rebuilt a wheel with the same SHA-256 and reported `0.1.0.dev14: Already published, left unchanged`. The dev repository still holds two versions
+- Throwaway [pull request #7](https://github.com/Mangamicker/corporate-ai-sdk/pull/7) on `ci-check-00005`: excluding `py.typed` from the wheel failed push run [#18](https://github.com/Mangamicker/corporate-ai-sdk/actions/runs/49457315681) and pull request run [#19](https://github.com/Mangamicker/corporate-ai-sdk/actions/runs/49457322865) at `Test wheel` after Test passed. An unused import failed runs [#20](https://github.com/Mangamicker/corporate-ai-sdk/actions/runs/49457426157) and [#21](https://github.com/Mangamicker/corporate-ai-sdk/actions/runs/49457433457) at `Lint`. `publish-dev` was skipped each time, no version was added, and the merge state was `BLOCKED`. It was closed and its branch deleted, and the deletion started no run
+- Throwaway consumer on the Mac, with uv 0.13.1, pinned to `0.1.0.dev16` from run #16: `uv lock --no-cache` recorded it from the dev repository's CodeArtifact address, and `uv run` printed `Hello from corporate-ai-sdk 0.1.0.dev16`. The consumer folder was deleted
+- The account ID appears 0 times in the logs of runs #14 to #21, the re-run of #14 included, and `git grep` finds it in no file. The release repository holds 0 packages
+- After the merge: pending
