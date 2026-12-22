@@ -80,3 +80,14 @@ Additive: `__version__` and `hello()` do not change. `dependencies` stays empty,
 3. Start the platform locally and run the live check, then stop it and run it again.
 4. Push and open the pull request.
 5. Update the docs and leave the changes for review. After your audit, merge, check the release, and install it on the Mac against the local platform. Record those results in the next SDK spec's pull request.
+
+## Results
+
+Recorded on 2026-12-21, on the Mac.
+
+- Offline: Ruff lint and Ruff format passed, Pyright strict reported `0 errors`, and Pytest passed 24 tests in 0.36 seconds: the 3 package tests and 21 client tests covering every case under Acceptance checks, plus extra fields in the body and a body left out of the error message. The stand-in server's shutdown poll was set to 0.01 seconds; the default 0.5 made the suite take 7 seconds. Writing the code added one case to the rules: an answer that is not valid HTTP raises `PlatformConnectionError`
+- Live, with `uv run uvicorn api.main:app --port 8001` in `corporate-ai-platform`: the check printed `HealthStatus(status='ok')`, and the platform logged `"GET /health HTTP/1.1" 200 OK`. With the platform stopped, it raised `PlatformConnectionError: GET http://127.0.0.1:8001/health could not reach the platform: [Errno 61] Connection refused.` The README example printed `The platform is not healthy: ...` with the same message
+- `git status` in `corporate-ai-platform`: `main`, up to date with `origin/main`, no changes
+- [Pull request #10](https://github.com/Mangamicker/corporate-ai-sdk/pull/10): push runs [#34](https://github.com/Mangamicker/corporate-ai-sdk/actions/runs/50961950063) and [#35](https://github.com/Mangamicker/corporate-ai-sdk/actions/runs/50962050905) and pull request run [#36](https://github.com/Mangamicker/corporate-ai-sdk/actions/runs/50962088166) passed `checks`, with `0.2.0 is higher than the last release, 0.1.1, from main.` and `24 passed` in both Test and Test wheel. The push runs published `0.2.0.dev34` and `0.2.0.dev35`, every run skipped `publish-release`, and the merge state was `CLEAN`
+- The account ID appears 0 times in the logs of runs #34 to #36, and `git grep` finds it in no file
+- After the merge: pending, to be recorded in the next SDK spec's pull request
