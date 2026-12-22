@@ -27,10 +27,12 @@ corporate-ai-sdk/
     0001-sdk-package-registry.md   Accepted: CodeArtifact, dev and release repositories, access model, $1.00 ceiling
     comparison.md     The registry options compared, account check, and sources
   src/corporate_ai_sdk/   The package, imported as `corporate_ai_sdk`
-    __init__.py       Public API: `__version__` and `hello()`
+    __init__.py       Public API: `__version__`, `hello()`, and the client and error names re-exported from the modules below
+    client.py         `PlatformClient` and `HealthStatus`, on the standard library's `urllib`
+    exceptions.py     `PlatformError` and its three subclasses
     py.typed          Marks the package as typed (PEP 561) for consumers' type checkers
   tests/              Pytest suite
-    unit/             Package tests that need no network or service
+    unit/             Package tests that need no network or service; `test_client.py` runs a stand-in server on `127.0.0.1`
   pyproject.toml      Project metadata, version, dependencies, Ruff, Pytest, and Pyright settings
   uv.lock             Locked dependencies, committed
   .python-version     Python 3.12, for development
@@ -49,8 +51,11 @@ Run from the repository root. Requires Python 3.12 and `uv`.
 | Lint | `uv run ruff check .` and `uv run ruff format --check .` |
 | Type check | `uv run pyright` |
 | Test | `uv run pytest` |
+| Check a local platform | `uv run python -c "from corporate_ai_sdk import PlatformClient; print(PlatformClient('http://127.0.0.1:8001').health())"` |
 
-`uv sync` installs the package into `.venv/` in editable mode, so code changes apply without reinstalling. The try-it command prints `Hello from corporate-ai-sdk` and the version in `pyproject.toml`, `0.1.1` today. Tests need no network and exit non-zero on any failure.
+`uv sync` installs the package into `.venv/` in editable mode, so code changes apply without reinstalling. The try-it command prints `Hello from corporate-ai-sdk` and the version in `pyproject.toml`, `0.2.0` today. Tests need no network and exit non-zero on any failure.
+
+The platform check needs the platform running on the Mac: `uv run uvicorn api.main:app --port 8001` in `../corporate-ai-platform`, as its `AGENTS.md` describes. It prints `HealthStatus(status='ok')`. With the platform stopped, it fails with `PlatformConnectionError` and `Connection refused`.
 
 ### Terraform
 
@@ -204,8 +209,12 @@ A pull request that falls behind `main` must be updated (`gh pr update-branch`) 
 - Owns the public API of `corporate_ai_sdk`, the names in `__all__`:
   - `__version__: str`: the installed distribution's version, read from package metadata.
   - `hello() -> str`: returns `Hello from corporate-ai-sdk <version>`. Later increments call it to prove that a published version installs and works, so keep it.
+  - `PlatformClient(base_url: str, *, timeout: float = 5.0)`: `base_url` is `http` or `https` with a host, optionally with a path prefix such as `/prod`; one trailing `/` is dropped. Raises `ValueError` for any other address or a `timeout` not above 0. Holds nothing to close.
+  - `PlatformClient.health() -> HealthStatus`: `GET <base_url>/health` with `Accept: application/json` and `User-Agent: corporate-ai-sdk/<version>`. Returns only an ok status; every other outcome raises.
+  - `HealthStatus`: frozen dataclass, `status: Literal["ok"]`.
+  - `PlatformError`, the base of `PlatformConnectionError` (nothing answered with HTTP), `PlatformTimeoutError` (no connection or answer within `timeout`), and `PlatformResponseError` (`status_code: int`; a status other than `200`, or a body that is not a JSON object with `"status": "ok"`).
 - Change the public API only in a backward-compatible way or under a new major version.
-- Will consume the platform OpenAPI, owned by `corporate-ai-platform`, from roadmap 01B.02.
+- Consumes the platform's `GET /health`, owned by `corporate-ai-platform`: `200` with `{"status":"ok"}`, no authentication locally. Extra fields in the body are accepted. Checks against the platform's OpenAPI come with 01B.08, and signed calls to PROD with 02.08.
 - Owns the private registry decided in [ADR 0001](docs/adr/0001-sdk-package-registry.md): AWS CodeArtifact domain `corporate-ai` in `us-east-2`, dev versions in `corporate-ai-sdk-dev` and releases in `corporate-ai-sdk-release`, with consumers using the uv index name `corporate-ai`. Branch pushes publish dev versions and merges to `main` publish releases, both as wheels.
 - Consumes the platform's GitHub OIDC provider and Terraform state bucket, both owned by `corporate-ai-platform`.
 
@@ -217,6 +226,8 @@ A pull request that falls behind `main` must be updated (`gh pr update-branch`) 
 - The version lives only in `version` in `pyproject.toml`. Never write it anywhere else in the code; `__version__` reads it from package metadata.
 - Keep `dependencies` as small as the public API needs; today it is empty. Add dependencies with `uv add` (or `uv add --dev`) so `pyproject.toml` and `uv.lock` change together.
 - Pyright runs in `strict` mode over `src/` and `tests/`. Ruff targets `py312`. Keep `py.typed` in the package.
+- `health()` and every later call raise only SDK errors: never let a `urllib`, `http.client`, `socket`, or `json` exception escape, and chain the original with `from`. Error messages name the URL and status, never the response body.
+- Client tests use a stand-in server bound to `127.0.0.1` on a free port, never the network or a running platform, so CI needs nothing outside GitHub.
 - Every behavior change adds or updates a test under `tests/`. Tests compare against the installed version, never a literal version, so raising the version does not break them.
 - Pyright is installed as `pyright[nodejs]`, which bundles Node, so type checking works offline.
 - CI steps run exactly the commands in the Commands and Terraform tables. When a command changes there, change `ci.yml` in the same commit.
@@ -249,4 +260,5 @@ A pull request that falls behind `main` must be updated (`gh pr update-branch`) 
   00004-private-package-registry/spec.md   AI-00025, roadmap 01B.11
   00005-sdk-dev-versions/spec.md   AI-00026, roadmap 01B.12
   00006-sdk-release-versions/spec.md   AI-00027, roadmap 01B.13
+  00007-platform-health-client/spec.md   AI-00028, roadmap 01B.02
 ```
