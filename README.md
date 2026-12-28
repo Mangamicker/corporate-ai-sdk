@@ -33,7 +33,7 @@ uv run python -c "import corporate_ai_sdk; print(corporate_ai_sdk.hello())"
 It prints:
 
 ```text
-Hello from corporate-ai-sdk 0.2.0
+Hello from corporate-ai-sdk 0.2.1
 ```
 
 ## Check the platform
@@ -123,7 +123,9 @@ uv version <higher version>
 
 The checks reject a pull request whose version is not higher, so it cannot merge. After the merge, the run's summary on `main` shows the release and its commit. A release is never replaced or deleted by the pipeline, and re-running the run leaves it as it was.
 
-To try a release, follow the dev version steps with `corporate-ai-sdk==<release>` and the release repository's address. Consumers pin only releases.
+To try a release, follow the dev version steps with `corporate-ai-sdk==<release>` and the release repository's address.
+
+Consumers kept in Git, such as `banking-api`, pin only releases, and never write the registry's address in their files. They download the release's wheel with the AWS CLI, signed in, into a folder Git ignores, and install that file; their lock file holds only its path and hash. [ADR 0002](docs/adr/0002-consumers-install-a-downloaded-release.md) has the command and the reasons.
 
 ## Continuous integration
 
@@ -136,4 +138,5 @@ See the results in the pull request's Checks tab, next to each commit on `main`,
 ## Architecture decisions
 
 - [0001. SDK package registry and access model](docs/adr/0001-sdk-package-registry.md): the SDK is published to a private AWS CodeArtifact registry, with dev versions and releases in separate repositories. Consumers install only the SDK from it and everything else from PyPI. Branch pushes publish dev versions, and merges to `main` publish releases.
+- [0002. Consumers install a downloaded release](docs/adr/0002-consumers-install-a-downloaded-release.md): consumers download the release's wheel and pin that file, so the registry's address and the AWS account ID never enter their Git. Replaces how ADR 0001 had consumers install.
 - [Options compared](docs/adr/comparison.md): CodeArtifact, Azure Artifacts, a local wheel, a Git tag, public PyPI, and GitHub Packages, with costs and sources.

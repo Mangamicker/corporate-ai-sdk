@@ -1,6 +1,6 @@
 # 0001. SDK package registry and access model
 
-- Status: Accepted
+- Status: Accepted. Installing and the account ID are superseded by [ADR 0002](0002-consumers-install-a-downloaded-release.md)
 - Date: 2026-12-14
 - User story: `AI-00024`, roadmap increment 01B.10
 - Options compared: [comparison.md](comparison.md)
@@ -9,7 +9,7 @@ Every amount is **estimated, not billed**, in USD, for `us-east-2`, without cred
 
 ## Decision summary
 
-Publish the SDK to **AWS CodeArtifact**, in one domain with two repositories: `<dev-repository>` for dev versions and `<release-repository>` for releases. Each repository has its own GitHub OIDC publisher role, and no pipeline can delete a version. Consumers pin the SDK to the release repository as an explicit uv index, so every other package still comes from PyPI. The registry costs about $0.01 a month without free allowances, $0.00 with them, and nothing while idle. The monthly ceiling is **$1.00**.
+Publish the SDK to **AWS CodeArtifact**, in one domain with two repositories: `<dev-repository>` for dev versions and `<release-repository>` for releases. Each repository has its own GitHub OIDC publisher role, and no pipeline can delete a version. Consumers pin the SDK to the release repository as an explicit uv index, so every other package still comes from PyPI (superseded: consumers install a downloaded release, see [ADR 0002](0002-consumers-install-a-downloaded-release.md)). The registry costs about $0.01 a month without free allowances, $0.00 with them, and nothing while idle. The monthly ceiling is **$1.00**.
 
 ## Context
 
@@ -26,7 +26,7 @@ The IAM policy simulator, with `aws:RequestedRegion=us-east-2`, allows every Cod
 - **Domain:** one CodeArtifact domain, encrypted with the AWS-managed key `aws/codeartifact`. A customer managed key would cost $1 a month.
 - **Repositories:** `<dev-repository>` and `<release-repository>`, with no external connection to PyPI. On the first publish, CodeArtifact sets the SDK to `publish=ALLOW, upstream=BLOCK`.
 - **Publishing:** the SDK pipeline signs in through GitHub OIDC, requests a 15-minute token, and runs `uv publish` with `UV_PUBLISH_USERNAME=aws` and the token as the password.
-- **Installing:** consumers declare the release repository as an explicit uv index with `authenticate = "always"`, and pin `corporate-ai-sdk` to it in `tool.uv.sources`. Credentials come from `UV_INDEX_<NAME>_USERNAME=aws` and `UV_INDEX_<NAME>_PASSWORD`, never from a file.
+- **Installing:** consumers declare the release repository as an explicit uv index with `authenticate = "always"`, and pin `corporate-ai-sdk` to it in `tool.uv.sources`. Credentials come from `UV_INDEX_<NAME>_USERNAME=aws` and `UV_INDEX_<NAME>_PASSWORD`, never from a file. Superseded by [ADR 0002](0002-consumers-install-a-downloaded-release.md): consumers download the release wheel and pin the file.
 
 ## Access model
 
@@ -47,6 +47,8 @@ Pull requests, tags, environments, and forks get a different OIDC subject, or no
 - Dev versions are not cleaned up automatically. A year of them takes 7.6 MB, $0.0004 a month. The engineer deletes old ones by hand. Revisit if storage passes 1 GB.
 
 ## Lock file and account ID
+
+Superseded by [ADR 0002](0002-consumers-install-a-downloaded-release.md): consumers' files hold no registry address.
 
 uv requires the registry address in the consumer's `pyproject.toml`, and records it in `uv.lock`:
 
@@ -90,7 +92,7 @@ Accepted by the product owner on 2026-12-14, as recommended:
 - **Registry:** AWS CodeArtifact in `us-east-2`, one domain with `<dev-repository>` and `<release-repository>`, the AWS-managed key, and no external connection.
 - **Access model:** the table above. Pipelines use only GitHub OIDC and short-lived tokens, and no pipeline can delete a version.
 - **Private:** the packages stay private although the source code is public, so only IAM principals can install them and dev versions are never a public download.
-- **Account ID:** accepted in consumers' registry configuration, `pyproject.toml` and `uv.lock`, and nowhere else. Records, specs, and logs keep excluding it.
+- **Account ID:** accepted in consumers' registry configuration, `pyproject.toml` and `uv.lock`, and nowhere else. Records, specs, and logs keep excluding it. Superseded by [ADR 0002](0002-consumers-install-a-downloaded-release.md): never in consumers' files.
 - **Ceiling:** $1.00 a month for the registry. Any other paid resource needs its own approval.
 
 ## Consequences
