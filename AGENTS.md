@@ -24,7 +24,8 @@ corporate-ai-sdk/
     backend.tf        S3 backend in the platform's state bucket, key `sdk/terraform.tfstate`, native lock; bucket given at init
     .terraform.lock.hcl   Exact AWS provider build and hashes (`darwin_arm64`, `linux_amd64`), committed
   docs/adr/           Architecture decision records
-    0001-sdk-package-registry.md   Accepted: CodeArtifact, dev and release repositories, access model, $1.00 ceiling
+    0001-sdk-package-registry.md   Accepted: CodeArtifact, dev and release repositories, access model, $1.00 ceiling; installing and the account ID superseded by 0002
+    0002-consumers-install-a-downloaded-release.md   Accepted: consumers download the release wheel and pin the file; the account ID never enters their Git
     comparison.md     The registry options compared, account check, and sources
   src/corporate_ai_sdk/   The package, imported as `corporate_ai_sdk`
     __init__.py       Public API: `__version__`, `hello()`, and the client and error names re-exported from the modules below
@@ -53,7 +54,7 @@ Run from the repository root. Requires Python 3.12 and `uv`.
 | Test | `uv run pytest` |
 | Check a local platform | `uv run python -c "from corporate_ai_sdk import PlatformClient; print(PlatformClient('http://127.0.0.1:8001').health())"` |
 
-`uv sync` installs the package into `.venv/` in editable mode, so code changes apply without reinstalling. The try-it command prints `Hello from corporate-ai-sdk` and the version in `pyproject.toml`, `0.2.0` today. Tests need no network and exit non-zero on any failure.
+`uv sync` installs the package into `.venv/` in editable mode, so code changes apply without reinstalling. The try-it command prints `Hello from corporate-ai-sdk` and the version in `pyproject.toml`, `0.2.1` today. Tests need no network and exit non-zero on any failure.
 
 The platform check needs the platform running on the Mac: `uv run uvicorn api.main:app --port 8001` in `../corporate-ai-platform`, as its `AGENTS.md` describes. It prints `HealthStatus(status='ok')`. With the platform stopped, it fails with `PlatformConnectionError` and `Connection refused`.
 
@@ -160,7 +161,15 @@ Every merge to `main` publishes a release: the plain version in `pyproject.toml`
 
 On the merge's push run, Check version compares with the parent commit, `checks` builds and tests the wheel with the plain version, and `publish-release` publishes that tested wheel. The run's summary shows the version, commit, file, SHA-256, and either `Released by this run` or `Already released, left unchanged`. A release is never uploaded again, replaced, or deleted by a pipeline. If `publish-release` fails, `main` stays merged with no release: fix the cause and re-run the run, which publishes it, or reports it as already released. Never publish a release by hand.
 
-Install a release as for a dev version, with `corporate-ai-sdk==<release>` and the address of `corporate-ai-sdk-release` plus `simple/`. It prints `Hello from corporate-ai-sdk <release>`. Consumers' committed configuration points only at the release repository.
+To try a release, install it in a throwaway consumer as for a dev version, with `corporate-ai-sdk==<release>` and the address of `corporate-ai-sdk-release` plus `simple/`. It prints `Hello from corporate-ai-sdk <release>`.
+
+Consumers in Git, such as `banking-api`, never declare the registry: as [ADR 0002](docs/adr/0002-consumers-install-a-downloaded-release.md) describes, they download the release wheel with the AWS CLI and the current session, into a folder their Git ignores, and pin that file, so `pyproject.toml` and `uv.lock` hold only its relative path and SHA-256. Signed in, the download is:
+
+```bash
+aws codeartifact get-package-version-asset --region us-east-2 --domain corporate-ai --repository corporate-ai-sdk-release --format pypi --package corporate-ai-sdk --package-version <release> --asset corporate_ai_sdk-<release>-py3-none-any.whl <folder>/corporate_ai_sdk-<release>-py3-none-any.whl
+```
+
+It needs no token and no account ID. A release that is not in the repository fails with `ResourceNotFoundException`, and no session fails with `NoCredentials`.
 
 ## Continuous integration
 
@@ -215,7 +224,7 @@ A pull request that falls behind `main` must be updated (`gh pr update-branch`) 
   - `PlatformError`, the base of `PlatformConnectionError` (nothing answered with HTTP), `PlatformTimeoutError` (no connection or answer within `timeout`), and `PlatformResponseError` (`status_code: int`; a status other than `200`, or a body that is not a JSON object with `"status": "ok"`).
 - Change the public API only in a backward-compatible way or under a new major version.
 - Consumes the platform's `GET /health`, owned by `corporate-ai-platform`: `200` with `{"status":"ok"}`, no authentication locally. Extra fields in the body are accepted. Checks against the platform's OpenAPI come with 01B.08, and signed calls to PROD with 02.08.
-- Owns the private registry decided in [ADR 0001](docs/adr/0001-sdk-package-registry.md): AWS CodeArtifact domain `corporate-ai` in `us-east-2`, dev versions in `corporate-ai-sdk-dev` and releases in `corporate-ai-sdk-release`, with consumers using the uv index name `corporate-ai`. Branch pushes publish dev versions and merges to `main` publish releases, both as wheels.
+- Owns the private registry decided in [ADR 0001](docs/adr/0001-sdk-package-registry.md): AWS CodeArtifact domain `corporate-ai` in `us-east-2`, dev versions in `corporate-ai-sdk-dev` and releases in `corporate-ai-sdk-release`. Consumers in Git install a release by downloading its wheel, as [ADR 0002](docs/adr/0002-consumers-install-a-downloaded-release.md) describes; only throwaway consumers outside Git use the uv index name `corporate-ai`. Branch pushes publish dev versions and merges to `main` publish releases, both as wheels.
 - Consumes the platform's GitHub OIDC provider and Terraform state bucket, both owned by `corporate-ai-platform`.
 
 ## Repository rules
@@ -240,7 +249,7 @@ A pull request that falls behind `main` must be updated (`gh pr update-branch`) 
 - Never add path filters to `ci.yml` or rename the `checks` job: the ruleset requires a check named `checks`, and a pull request where it does not run can never merge.
 - No secrets, tokens, or real data in Git.
 - Registry rules from ADR 0001: only a push to `main` publishes a release, and a push to any branch publishes only a dev version. No pipeline role may delete a version or change origin controls. The repositories get no external connection to PyPI. Registry tokens reach uv only through environment variables. Any other paid resource, or a registry cost above $1.00 a month, needs a new approval.
-- No account ID, ARN, or token in records, specs, or logs. The account ID is allowed only in consumers' registry configuration, their `pyproject.toml` and `uv.lock`.
+- No account ID, ARN, or token in records, specs, logs, or any Git repository, consumers' included. The account ID is allowed only in a throwaway consumer project outside Git.
 - Fixed names: domain `corporate-ai`, repositories `corporate-ai-sdk-dev` and `corporate-ai-sdk-release`, uv index `corporate-ai`, so credentials are `UV_INDEX_CORPORATE_AI_USERNAME` and `UV_INDEX_CORPORATE_AI_PASSWORD`. Commands and `ci.yml` use these names. The module's outputs are `dev_publisher_role_arn` and `release_publisher_role_arn`, both kept sensitive.
 - The domain and both repositories keep `prevent_destroy`, and no cleanup deletes them. Once a release is published, the release repository is never removed.
 - The platform stays the only owner of the GitHub OIDC provider and the state bucket. This module reads the provider with a data source and uses only its own state key, `sdk/terraform.tfstate`.
@@ -261,4 +270,5 @@ A pull request that falls behind `main` must be updated (`gh pr update-branch`) 
   00005-sdk-dev-versions/spec.md   AI-00026, roadmap 01B.12
   00006-sdk-release-versions/spec.md   AI-00027, roadmap 01B.13
   00007-platform-health-client/spec.md   AI-00028, roadmap 01B.02
+  00008-consumers-install-a-downloaded-release/spec.md   AI-00031, roadmap 01B.14
 ```
