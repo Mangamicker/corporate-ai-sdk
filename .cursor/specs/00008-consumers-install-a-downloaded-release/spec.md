@@ -1,6 +1,6 @@
 # Consumers install a downloaded release
 
-Status: IN PROGRESS
+Status: COMPLETED
 
 ## Outcome
 
@@ -65,3 +65,14 @@ No code change: the public API, the wheel, and its contents stay as in `0.2.0`. 
 4. Leave it for review. After your audit, merge and check the `0.2.1` release; record those results in the next SDK spec's pull request.
 
 Apply this spec before `banking-api:.cursor/specs/00003-pinned-sdk-release/spec.md`, so the decision exists before the banking API follows it.
+
+## Results
+
+Recorded on 2026-12-27, on the Mac, with uv `0.13.1`.
+
+- Before writing ADR 0002, in throwaway projects outside Git, against `corporate-ai-sdk-release`: `UV_INDEX` installed the SDK but `uv.lock` held the real address in 3 lines; `${AWS_ACCOUNT_ID}` in the URL failed with `Parsed Url is not a valid Uri`. The download fetched `0.2.0` with SHA-256 `ea2c4490...`, the release run's hash; `uv.lock` held only the path and hash; an altered valid wheel failed `uv sync --locked` with the computed hash; a missing file was named; `9.9.9` failed with `ResourceNotFoundException`; no session failed with `NoCredentials`; `--with-editable ../corporate-ai-sdk` imported the sibling's `src/` for one command only. No message held the account ID
+- ADR 0001 got 5 pointers instead of 4: its "Decision summary" also named the uv index
+- Offline: Ruff lint `All checks passed!`, Ruff format `18 files already formatted`, Pyright `0 errors`, Pytest `24 passed`, Terraform format clean, and the try-it command printed `Hello from corporate-ai-sdk 0.2.1`
+- `git grep` found the account ID in no file, and `consumers' registry configuration` in neither `AGENTS.md` nor `README.md`
+- [Pull request #11](https://github.com/Mangamicker/corporate-ai-sdk/pull/11): push run #40 and pull request run #41 passed `checks`, with `0.2.1 is higher than the last release, 0.2.0, from main.` and `24 passed` in both Test and Test wheel. Run #40 published `0.2.1.dev40`, listed as `Published`; both skipped `publish-release`; the merge state was `CLEAN`. The account ID appears 0 times in either run's logs
+- After the merge: pending your audit, to be recorded in the next SDK spec's pull request
