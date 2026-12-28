@@ -1,6 +1,6 @@
 # Consumers install a downloaded release
 
-Status: COMPLETED
+Status: AUDITED
 
 ## Outcome
 
@@ -75,4 +75,4 @@ Recorded on 2026-12-27, on the Mac, with uv `0.13.1`.
 - Offline: Ruff lint `All checks passed!`, Ruff format `18 files already formatted`, Pyright `0 errors`, Pytest `24 passed`, Terraform format clean, and the try-it command printed `Hello from corporate-ai-sdk 0.2.1`
 - `git grep` found the account ID in no file, and `consumers' registry configuration` in neither `AGENTS.md` nor `README.md`
 - [Pull request #11](https://github.com/Mangamicker/corporate-ai-sdk/pull/11): push run #40 and pull request run #41 passed `checks`, with `0.2.1 is higher than the last release, 0.2.0, from main.` and `24 passed` in both Test and Test wheel. Run #40 published `0.2.1.dev40`, listed as `Published`; both skipped `publish-release`; the merge state was `CLEAN`. The account ID appears 0 times in either run's logs
-- After the merge: pending your audit, to be recorded in the next SDK spec's pull request
+- Audited on 2026-12-27. After the merge: to be recorded in the next SDK spec's pull request
